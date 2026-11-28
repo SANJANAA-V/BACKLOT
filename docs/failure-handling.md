@@ -22,4 +22,4 @@ Not implemented yet: DLQ replay tool, retry topics (non-blocking retries), schem
 | LLM tries to change the recommended action or review flag | Rejected -> deterministic report |
 | Risk model file missing | Risk step skipped and audited; decision engine discloses the score was not used |
 | Image path outside the image directory / remote URL | Refused (`UNAVAILABLE`) |
-| Redis unavailable | Only matters if `REDIS_URL` is set; there is no fallback logic yet, so a Redis outage would fail vision caching |
+| Redis unavailable | Snapshot cache logs a warning and falls back to the database; existing vision-cache behavior is unchanged |

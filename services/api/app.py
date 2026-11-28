@@ -3,11 +3,12 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
 from services.evidence_worker.reconciler import reconcile
 from services.investigation_worker.orchestrator import Pipeline, investigate
+from shared import snapshot_cache
 from shared.database.repository import (add_audit, get_snapshot, latest_investigation, list_audit, list_return_ids,
                                         load_return_events, review_status)
 from shared.schemas.recovery import RecoveryAction
@@ -34,15 +35,30 @@ def create_app(session_factory: sessionmaker[Session], risk_model: RiskModel | N
         return {"status": "ok"}
 
     def _result(return_id: str, live: bool) -> dict:
+        if not live and (cached := snapshot_cache.get_snapshot(return_id)):
+            try:
+                event_count = cached["event_count"]
+                cached_result = ReconciliationResult.model_validate(cached["result"]).model_dump(mode="json")
+            except (KeyError, TypeError, ValidationError):
+                pass
+            else:
+                return {"source": "snapshot", "event_count": event_count, "result": cached_result}
+
         with session_factory() as s:
             if not live and (snap := get_snapshot(s, return_id)):
-                return {"source": "snapshot", "event_count": snap.event_count,
+                data = {"event_count": snap.event_count,
                         "result": ReconciliationResult.model_validate(snap.result).model_dump(mode="json")}
-            events, dups = load_return_events(s, return_id)
-        if not events:
-            raise HTTPException(404, f"no events for return {return_id}")
-        return {"source": "live", "event_count": len(events),
-                "result": reconcile(return_id, events, dups).model_dump(mode="json")}
+                result = {"source": "snapshot", **data}
+            else:
+                events, dups = load_return_events(s, return_id)
+                if not events:
+                    raise HTTPException(404, f"no events for return {return_id}")
+                data = {"event_count": len(events),
+                        "result": reconcile(return_id, events, dups).model_dump(mode="json")}
+                result = {"source": "live", **data}
+        if not live:
+            snapshot_cache.set_snapshot(return_id, data, only_if_absent=True)
+        return result
 
     @app.get("/returns/{return_id}/reconciliation")
     def get_reconciliation(return_id: str, live: bool = False) -> dict:
