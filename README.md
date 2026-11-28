@@ -21,7 +21,7 @@ Return evidence lives in separate systems: orders, pickup scans, parcel weight, 
 - Reconciliation engine that detects missing, duplicate, delayed and out-of-sequence events, weight and identifier mismatches, and condition conflicts. Every finding carries severity, confidence and the IDs of the events behind it.
 - Redis cache for each return's reconciliation snapshot, refreshed by the evidence worker on every new event, with automatic fallback to Postgres if Redis is slow or down.
 - Risk score (scikit-learn) benchmarked against a rule-based baseline, with leakage controls and a shuffled-label sanity test.
-- Policy RAG over versioned sample policies, plus an LLM investigation report validated against the evidence, with a deterministic fallback.
+- Policy RAG over versioned sample policies, plus an evidence-grounded investigation report. The demo uses a deterministic report generator; an optional Anthropic API adapter is included (tested with mocks) and its output is validated against the evidence before use.
 - Decision engine (RESALE, REFURBISH, REPAIR, LIQUIDATE, RECYCLE, HUMAN_REVIEW) with a rule trace, a Streamlit review UI and an append-only audit history.
 - 120 automated tests run on every push through GitHub Actions.
 
@@ -35,7 +35,7 @@ Source services POST a ReturnEvent to the gateway, which returns 422 if invalid,
 - Commit offsets after processing: a crash causes redelivery, never loss, so consumers must be idempotent. The Postgres ledger enforces that.
 - Dead-letter topic: a poison message must not block the partition, so after bounded retries it is parked for inspection.
 - Redis cache with Postgres fallback: reads are fast, and a cache outage degrades speed, not correctness. The API fills the cache only if the key is absent, so a slow reader can never overwrite a newer snapshot written by the worker.
-- LLM output is validated against the evidence and falls back to a deterministic report, so the system works without an API key or during an API outage.
+- Optional LLM output is validated against the evidence and falls back to a deterministic report, so the system works without an API key or during an API outage.
 - A human always makes the final decision, and decisions stay auditable.
 
 ## Tech stack
@@ -82,7 +82,7 @@ Idempotent consumers, bounded retries, a dead-letter topic, redelivery after cra
 
 ## Scope and next steps
 
-BACKLOT is a learning and portfolio project built on synthetic data, so its metrics describe the simulation and not real-world performance. Image analysis in the demo is simulated. Natural next steps: real image evaluation, authentication and rate limiting, a DLQ replay tool, event-driven investigation chaining, load testing and calibrated models on real labelled data.
+BACKLOT is a learning and portfolio project built on synthetic data, so its metrics describe the simulation and not real-world performance. Image analysis in the demo is simulated. The live Anthropic adapter has been tested with mocks only; it has not been run against the live API. Natural next steps: real image evaluation, authentication and rate limiting, a DLQ replay tool, event-driven investigation chaining, load testing and calibrated models on real labelled data.
 
 ## Tests
 
